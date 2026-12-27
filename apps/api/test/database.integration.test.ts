@@ -10,6 +10,8 @@ import { createActionPreflight, consumeActionPreflight } from "../src/services/a
 import { idempotent } from "../src/utils/idempotency.js";
 import { auth } from "../src/auth/betterAuth.js";
 import { createApp } from "../src/app.js";
+import { updateAutomation } from "../src/services/automations.service.js";
+import { getRunById, listRunsByAutomation } from "../src/services/runs.service.js";
 
 describe.skipIf(process.env.RUN_DB_TESTS !== "true")("real PostgreSQL mutation boundaries", () => {
   const owner = `audit-test-${crypto.randomUUID()}`;
@@ -45,6 +47,24 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "true")("real PostgreSQL mutation b
     const results = await Promise.all([idempotent(owner, "create", key, { name: "same" }, work), idempotent(owner, "create", key, { name: "same" }, work)]);
     expect(calls).toBe(1); expect(results[0]).toEqual(results[1]);
     await expect(idempotent(owner, "create", key, { name: "different" }, work)).rejects.toMatchObject({ statusCode: 409 });
+  });
+  it("preserves an already-due schedule when editing metadata or pausing it", async () => {
+    const due = new Date("2025-01-01T00:00:00.000Z");
+    await db.update(automations).set({ nextRunAt: due }).where(eq(automations.id, automationId));
+    expect((await updateAutomation(owner, automationId, { name: "Renamed" })).nextRunAt).toEqual(due);
+    expect((await updateAutomation(owner, automationId, { enabled: false })).nextRunAt).toEqual(due);
+    const resumeStarted = Date.now();
+    expect((await updateAutomation(owner, automationId, { enabled: true })).nextRunAt.getTime()).toBeGreaterThan(resumeStarted);
+  });
+  it("can paginate lightweight run rows while a single-run request retains its logs", async () => {
+    const [run] = await db.insert(runs).values({ automationId, status: "failed", output: "output", error: "error" }).returning();
+    try {
+      const rows = await listRunsByAutomation(owner, automationId, 1, undefined, false);
+      expect(rows[0]).toMatchObject({ id: run.id, output: "", error: null });
+      expect(await getRunById(owner, run.id)).toMatchObject({ output: "output", error: "error" });
+    } finally {
+      await db.delete(runs).where(eq(runs.id, run.id));
+    }
   });
   describe("durable execution admission", () => {
     const mutable = limits as { executionConcurrency: number; perUserConcurrentRuns: number; perUserDailyRunLimit: number };

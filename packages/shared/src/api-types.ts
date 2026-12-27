@@ -22,6 +22,8 @@ export type RunFailureCategory =
   | "execution_timeout"
   | "execution_killed"
   | "capacity_limit"
+  | "worker_lost"
+  | "permission_revoked"
   | "internal_error";
 export type OnboardingStepId =
   | "create_automation"

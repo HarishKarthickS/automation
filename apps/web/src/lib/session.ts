@@ -62,10 +62,11 @@ async function loadSession(force = false): Promise<SessionPayload> {
     });
   }
 
+  const request = inFlightSessionRequest;
   try {
-    return await inFlightSessionRequest;
+    return await request;
   } finally {
-    inFlightSessionRequest = null;
+    if (inFlightSessionRequest === request) inFlightSessionRequest = null;
   }
 }
 

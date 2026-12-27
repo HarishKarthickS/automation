@@ -60,32 +60,28 @@ export async function getAutomationById(userId: string, id: string) {
 }
 
 export async function updateAutomation(userId: string, id: string, input: UpdateAutomationInput) {
-  const current = await getAutomationById(userId, id);
-
-  const cronExpr = input.cronExpr ?? current.cronExpr;
-  const timezone = input.timezone ?? current.timezone;
-  const nextRunAt =
-    input.cronExpr || input.timezone || input.enabled !== undefined
-      ? computeNextRunOrThrow(cronExpr, timezone, "automation update")
-      : current.nextRunAt;
-
-  const [updated] = await db
-    .update(automations)
-    .set({
-      name: input.name ?? current.name,
-      description: input.description ?? current.description,
-      code: input.code ?? current.code,
-      runtime: input.runtime ?? current.runtime,
-      cronExpr,
-      timezone,
-      nextRunAt,
-      timeoutSeconds: input.timeoutSeconds ?? current.timeoutSeconds,
-      enabled: input.enabled ?? current.enabled,
-      tags: input.tags ?? current.tags,
-      updatedAt: new Date()
-    })
-    .where(eq(automations.id, id))
-    .returning();
+  const ownerFilter = and(eq(automations.id, id), eq(automations.userId, userId));
+  const updated = await withTransaction(async () => {
+    let nextRunAt: Date | undefined;
+    if (input.cronExpr !== undefined || input.timezone !== undefined || input.enabled !== undefined) {
+      // Keep schedule changes consistent with the worker's locked due-run claim.
+      const [current] = await db.select().from(automations).where(ownerFilter).for("update");
+      if (!current) throw new HttpError(404, "Automation not found");
+      if ((input.cronExpr !== undefined && input.cronExpr !== current.cronExpr) ||
+          (input.timezone !== undefined && input.timezone !== current.timezone) ||
+          (input.enabled === true && !current.enabled)) {
+        nextRunAt = computeNextRunOrThrow(
+          input.cronExpr ?? current.cronExpr, input.timezone ?? current.timezone, "automation update"
+        );
+      }
+    }
+    const [row] = await db.update(automations)
+      .set({ ...input, nextRunAt, updatedAt: new Date() })
+      .where(ownerFilter)
+      .returning();
+    if (!row) throw new HttpError(404, "Automation not found");
+    return row;
+  });
 
   await invalidateByPrefix(`automations:list:${userId}:`);
   return updated;

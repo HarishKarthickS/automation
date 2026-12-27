@@ -1,8 +1,7 @@
 # API endpoint reference
 
-There are **50 explicitly registered method/path pairs** in `apps/api/src/routes/`,
-plus Better Auth's `/api/v1/auth/*` passthrough. This includes health aliases and
-admin operations; the earlier estimate of roughly 32 endpoints omitted routes.
+Application routes live in `apps/api/src/routes/`, including the Better Auth
+`/api/v1/auth/*` passthrough.
 
 Live public API base: `https://automiqs.vercel.app/api/v1` (frontend proxy).
 For health and internal scheduler access, use the operator's configured Render
@@ -33,6 +32,7 @@ API origin. The proxy only forwards `/api/*`; it does not expose root health pat
 | GET | `/api/v1/session` | Public |
 | POST | `/api/v1/automations` | Session |
 | GET | `/api/v1/automations` | Session |
+| GET | `/api/v1/automations/schedule-preview` | Session |
 | GET | `/api/v1/automations/:id` | Session |
 | PUT | `/api/v1/automations/:id` | Session |
 | DELETE | `/api/v1/automations/:id` | Session |
@@ -77,6 +77,16 @@ API origin. The proxy only forwards `/api/*`; it does not expose root health pat
 - Secret routes return metadata only, never plaintext or encryption material.
 - Validation errors return `400`, missing sessions `401`, rejected CSRF/admin access
   `403`, and unavailable/not-owned resources typically `404`.
+
+The schedule preview takes `cronExpr` and an IANA `timezone` as query parameters.
+It returns three dates in an `occurrences` array of UTC ISO timestamps. The client
+can format these timestamps in the requested timezone.
+
+Run history supports cursor pagination and accepts `includeLogs=false` to skip
+loading output and error text. Fetch a single run for its full logs.
+
+Create and manual-trigger requests accept an `Idempotency-Key` header. Reuse a
+key with the same request body when retrying a submission with an unknown outcome.
 
 Request/response types and validation live in `packages/shared/src/api-types.ts`
 and `packages/shared/src/schemas.ts`. Route handlers are the source of truth.

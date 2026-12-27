@@ -7,6 +7,7 @@ import { toRunDTO } from "../utils/serializers.js";
 
 const automationParams = z.object({ id: z.string().uuid() });
 const runParams = z.object({ id: z.string().uuid() });
+const logOptionQuery = z.object({ includeLogs: z.enum(["true", "false"]).default("true") });
 
 export const runRoutes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", requireAuth);
@@ -14,8 +15,9 @@ export const runRoutes: FastifyPluginAsync = async (app) => {
   app.get("/automations/:id/runs", async (request) => {
     const { id } = automationParams.parse(request.params);
     const query = paginationSchema.parse(request.query);
+    const { includeLogs } = logOptionQuery.parse(request.query);
 
-    const rows = await listRunsByAutomation(request.authUser!.id, id, query.limit, query.cursor);
+    const rows = await listRunsByAutomation(request.authUser!.id, id, query.limit, query.cursor, includeLogs === "true");
     const hasMore = rows.length > query.limit;
     const items = rows.slice(0, query.limit).map(toRunDTO);
 

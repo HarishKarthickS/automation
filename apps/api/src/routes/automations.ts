@@ -19,11 +19,29 @@ import { invalidateByPrefix } from "../utils/memoryCache.js";
 import { setOnboardingStepCompleted } from "../services/onboarding.service.js";
 import { trackProductEvent } from "../services/product-events.service.js";
 import { assertRuntimeEnabled } from "../security/runtimePolicy.js";
+import { computeUpcomingRuns } from "../scheduler/cronParser.js";
+import { HttpError } from "../utils/errors.js";
 
 const idParamSchema = z.object({ id: z.string().uuid() });
+const scheduleQuery = automationCreateSchema.pick({ cronExpr: true, timezone: true });
 
 export const automationRoutes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", requireAuth);
+
+  app.get("/automations/schedule-preview", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const { cronExpr, timezone } = scheduleQuery.parse(request.query);
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: timezone });
+    } catch {
+      throw new HttpError(400, "Choose a valid IANA timezone, such as America/New_York or UTC.");
+    }
+    try {
+      return { occurrences: computeUpcomingRuns(cronExpr, timezone, 3).map((date) => date.toISOString()) };
+    } catch {
+      throw new HttpError(400, "This cron expression has no upcoming occurrences. Check its fields or choose a schedule preset.");
+    }
+  });
 
   app.post("/automations", async (request, reply) => {
     const input = automationCreateSchema.parse(request.body);
