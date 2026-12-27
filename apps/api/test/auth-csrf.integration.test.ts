@@ -6,6 +6,7 @@ const provider = vi.hoisted(() => ({ getSession: vi.fn() }));
 vi.mock("../src/auth/betterAuth.js", () => ({ auth: { api: provider } }));
 
 import { authRoutes } from "../src/routes/auth.js";
+import { automationRoutes } from "../src/routes/automations.js";
 import { csrfPlugin } from "../src/security/csrf.js";
 import { requireAuth } from "../src/middleware/requireAuth.js";
 
@@ -13,6 +14,7 @@ const app = Fastify();
 app.register(cookie);
 app.register(csrfPlugin);
 app.register(authRoutes, { prefix: "/api/v1" });
+app.register(automationRoutes, { prefix: "/api/v1" });
 app.post("/api/v1/protected", { preHandler: requireAuth }, async (request) => ({ user: request.authUser }));
 app.post("/api/v1/auth-lookalike", async () => ({ ok: true }));
 app.post("/api/v1/internal-lookalike", async () => ({ ok: true }));
@@ -29,6 +31,18 @@ describe("session and CSRF HTTP flow (auth provider mocked)", () => {
     const response = await app.inject("/api/v1/session");
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ session: null, user: null });
+  });
+
+  it("requires a session for a read-only schedule preview and returns three occurrences", async () => {
+    const path = "/api/v1/automations/schedule-preview?cronExpr=0+9+*+*+*&timezone=Asia%2FKolkata";
+    expect((await app.inject(path)).statusCode).toBe(401);
+    provider.getSession.mockResolvedValue({ user, session: { id: "s", userId: user.id, expiresAt: "2099-01-01" } });
+    const response = await app.inject(path);
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["cache-control"]).toBe("no-store");
+    expect(response.json().occurrences).toHaveLength(3);
+    expect(response.json().occurrences.every((time: string) => time.endsWith("T03:30:00.000Z"))).toBe(true);
+    expect((await app.inject(path.replace("Asia%2FKolkata", "Invalid%2FZone"))).statusCode).toBe(400);
   });
 
   it("forwards session cookies to the provider and returns the mapped user", async () => {

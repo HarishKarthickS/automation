@@ -33,6 +33,8 @@ interface ApiFetchOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   skipCsrf?: boolean;
+  signal?: AbortSignal;
+  idempotencyKey?: string;
 }
 
 export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}, csrfRetried = false): Promise<T> {
@@ -43,6 +45,7 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}, c
   if (hasBody) {
     headers["Content-Type"] = "application/json";
   }
+  if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
 
   if (!["GET", "HEAD", "OPTIONS"].includes(method) && !options.skipCsrf) {
     headers["x-csrf-token"] = await ensureCsrfToken();
@@ -52,6 +55,7 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}, c
     method,
     credentials: "include",
     headers,
+    signal: options.signal,
     body: hasBody ? JSON.stringify(options.body) : undefined
   });
 

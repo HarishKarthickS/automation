@@ -75,19 +75,18 @@ export function AutomationList({
             </p>
           </div>
           <div className="text-xs text-muted-foreground">
-            <p className="flex items-center gap-1.5">
-              <Clock3 className="h-3 w-3" />
-              {new Date(automation.nextRunAt).toLocaleDateString(undefined, {
-                month: "short",
-                day: "numeric",
-              })}
-            </p>
-            <p className="mt-1 font-mono text-[11px]">
-              {new Date(automation.nextRunAt).toLocaleTimeString(undefined, {
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </p>
+            {automation.enabled ? (
+              <time dateTime={automation.nextRunAt} className="flex items-center gap-1.5">
+                <Clock3 aria-hidden="true" className="size-3 shrink-0" />
+                {new Date(automation.nextRunAt).toLocaleString(undefined, {
+                  timeZone: automation.timezone,
+                  month: "short",
+                  day: "numeric",
+                  hour: "numeric",
+                  minute: "2-digit",
+                })}
+              </time>
+            ) : "Schedule paused"}
           </div>
           <div className="flex w-24 items-center justify-end gap-1">
             <Button asChild variant="ghost" size="sm">

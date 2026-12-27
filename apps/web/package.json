@@ -5,15 +5,15 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "predev": "corepack pnpm --filter @automation/shared build",
+    "predev": "pnpm --filter @automation/shared build",
     "dev": "next dev",
-    "prebuild": "corepack pnpm --filter @automation/shared build",
+    "prebuild": "pnpm --filter @automation/shared build",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "pretest": "corepack pnpm --filter @automation/shared build",
-    "test": "vitest run --passWithNoTests"
+    "pretest": "pnpm --filter @automation/shared build",
+    "test": "vitest run --exclude \"e2e/**\" --passWithNoTests"
   },
   "dependencies": {
     "@automation/shared": "workspace:^",
@@ -35,13 +35,13 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.576.0",
-    "next": "^16.4.2",
+    "next": "^16.5.3",
     "next-themes": "^0.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sonner": "^1.7.4",
     "tailwind-merge": "^3.7.0",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -57,7 +57,7 @@
     "tailwindcss": "^4.3.3",
     "tailwindcss-animate": "^1.0.7",
     "typescript": "^5.9.3",
-    "vite": "8",
+    "vite": "^8.4.6",
     "vitest": "^5.0.5"
   }
 }

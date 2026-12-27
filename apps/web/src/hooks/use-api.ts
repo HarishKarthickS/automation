@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient, type UseQueryOptions } from "@tanstack/react-query";
 import type {
   AdminOverviewDTO,
   AutomationDTO,
@@ -14,7 +14,7 @@ import type {
 import { useSessionState } from "@/lib/session";
 import { apiFetch } from "@/lib/api";
 
-function usePrivateQuery<T>(options: { queryKey: readonly unknown[]; queryFn: () => Promise<T>; enabled?: boolean; staleTime?: number; refetchOnWindowFocus?: boolean }) {
+function usePrivateQuery<T>(options: UseQueryOptions<T> & { enabled?: boolean }) {
   const session = useSessionState();
   return useQuery({ ...options, queryKey: [...options.queryKey, { userId: session.user?.id ?? null }], enabled: !session.loading && !!session.user && options.enabled !== false });
 }
@@ -49,7 +49,8 @@ export function useCreateAutomation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: CreateAutomationInput) => apiFetch<{ automation: AutomationDTO }>("/automations", { method: "POST", body: input }),
+    mutationFn: ({ input, idempotencyKey }: { input: CreateAutomationInput; idempotencyKey?: string }) =>
+      apiFetch<{ automation: AutomationDTO }>("/automations", { method: "POST", body: input, idempotencyKey }),
     onSuccess: () => {
       invalidateWorkspace(queryClient);
       queryClient.invalidateQueries({ queryKey: automationsKeys.lists() });
@@ -86,7 +87,8 @@ export function useTriggerAutomation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (id: string) => apiFetch<{ runId: string }>(`/automations/${id}/trigger`, { method: "POST" }),
+    mutationFn: ({ id, idempotencyKey }: { id: string; idempotencyKey?: string }) =>
+      apiFetch<{ runId: string }>(`/automations/${id}/trigger`, { method: "POST", idempotencyKey }),
     onSuccess: () => {
       invalidateWorkspace(queryClient);
       queryClient.invalidateQueries({ queryKey: runsKeys.lists() });
@@ -105,16 +107,24 @@ const runsKeys = {
 export function useRuns(automationId: string, limit: number = 20, cursor?: string) {
   return usePrivateQuery({
     queryKey: runsKeys.list(automationId, limit, cursor),
-    queryFn: () => apiFetch<{ items: RunDTO[]; nextCursor: string | null }>(`/automations/${automationId}/runs?limit=${limit}${cursor ? `&cursor=${cursor}` : ""}`, { skipCsrf: true }),
-    enabled: !!automationId
+    queryFn: () => apiFetch<{ items: RunDTO[]; nextCursor: string | null }>(`/automations/${automationId}/runs?limit=${limit}&includeLogs=false${cursor ? `&cursor=${cursor}` : ""}`, { skipCsrf: true }),
+    enabled: !!automationId,
+    retry: false,
+    refetchInterval: (query) => query.state.data?.items.some(isInProgress) ? 4_000 : false
   });
+}
+
+function isInProgress(run: RunDTO) {
+  return run.status === "queued" || run.status === "running";
 }
 
 export function useRun(runId: string) {
   return usePrivateQuery({
     queryKey: runsKeys.detail(runId),
     queryFn: () => apiFetch<{ run: RunDTO }>(`/runs/${runId}`, { skipCsrf: true }),
-    enabled: !!runId
+    enabled: !!runId,
+    retry: false,
+    refetchInterval: (query) => query.state.data && isInProgress(query.state.data.run) ? 4_000 : false
   });
 }
 
@@ -295,9 +305,10 @@ export function usePublishAutomation() {
 
   return useMutation({
     mutationFn: (id: string) => apiFetch<{ automation: AutomationDTO }>(`/automations/${id}/publish`, { method: "POST" }),
-    onSuccess: () => {
+    onSuccess: (_, id) => {
       invalidateWorkspace(queryClient);
       queryClient.invalidateQueries({ queryKey: automationsKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: automationsKeys.detail(id) });
       queryClient.invalidateQueries({ queryKey: templatesKeys.lists() });
     }
   });
@@ -311,14 +322,34 @@ export function useUnpublishAutomation() {
       apiFetch<{ automation: AutomationDTO }>(`/automations/${id}/unpublish`, {
         method: "POST"
       }),
-    onSuccess: () => {
+    onSuccess: (_, id) => {
       invalidateWorkspace(queryClient);
       queryClient.invalidateQueries({ queryKey: automationsKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: automationsKeys.detail(id) });
       queryClient.invalidateQueries({ queryKey: templatesKeys.lists() });
     }
   });
 }
 
 export function useRuntimeCapabilities() {
-  return usePrivateQuery({ queryKey: ["runtimes"], queryFn: () => apiFetch<{ items: Array<{ id: import("@automation/shared").RuntimeId; label: string; version: string }>; message: string | null }>("/runtimes", { skipCsrf: true }) });
+  return usePrivateQuery({
+    queryKey: ["runtimes"],
+    queryFn: () => apiFetch<{
+      items: Array<{ id: import("@automation/shared").RuntimeId; label: string; version: string }>;
+      configured?: import("@automation/shared").RuntimeId[];
+      message: string | null;
+    }>("/runtimes", { skipCsrf: true }),
+    staleTime: 30_000
+  });
+}
+
+export function useSchedulePreview(cronExpr: string, timezone: string) {
+  const params = new URLSearchParams({ cronExpr, timezone });
+  return usePrivateQuery({
+    queryKey: ["schedule-preview", cronExpr, timezone],
+    queryFn: ({ signal }) => apiFetch<{ occurrences: string[] }>(`/automations/schedule-preview?${params}`, { skipCsrf: true, signal }),
+    enabled: cronExpr.length >= 5 && cronExpr.length <= 120 && timezone.length > 0 && timezone.length <= 100,
+    staleTime: 15_000,
+    retry: false
+  });
 }

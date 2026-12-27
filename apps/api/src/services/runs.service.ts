@@ -3,7 +3,7 @@ import { db } from "../db/client.js";
 import { automations, runs } from "../db/schema.js";
 import { HttpError } from "../utils/errors.js";
 
-export async function listRunsByAutomation(userId: string, automationId: string, limit: number, cursor?: string) {
+export async function listRunsByAutomation(userId: string, automationId: string, limit: number, cursor?: string, includeLogs = true) {
   const [automation] = await db
     .select({ id: automations.id })
     .from(automations)
@@ -13,25 +13,34 @@ export async function listRunsByAutomation(userId: string, automationId: string,
     throw new HttpError(404, "Automation not found");
   }
 
-  if (!cursor) {
-    return db
-      .select()
+  const filters = [eq(runs.automationId, automationId)];
+  if (cursor) {
+    const [cursorRow] = await db
+      .select({ startedAt: runs.startedAt })
       .from(runs)
-      .where(eq(runs.automationId, automationId))
-      .orderBy(desc(runs.startedAt), asc(runs.id))
-      .limit(limit + 1);
+      .where(and(eq(runs.id, cursor), eq(runs.automationId, automationId)));
+    if (!cursorRow) throw new HttpError(400, "Pagination cursor no longer exists; restart the list");
+    filters.push(or(lt(runs.startedAt, cursorRow.startedAt), and(eq(runs.startedAt, cursorRow.startedAt), gt(runs.id, cursor)))!);
   }
 
-  const [cursorRow] = await db
-    .select({ startedAt: runs.startedAt })
-    .from(runs)
-    .where(and(eq(runs.id, cursor), eq(runs.automationId, automationId)));
-
-  if (!cursorRow) throw new HttpError(400, "Pagination cursor no longer exists; restart the list");
   return db
-    .select()
+    .select({
+      id: runs.id,
+      automationId: runs.automationId,
+      status: runs.status,
+      attempt: runs.attempt,
+      startedAt: runs.startedAt,
+      finishedAt: runs.finishedAt,
+      durationMs: runs.durationMs,
+      triggeredBy: runs.triggeredBy,
+      failureCategory: runs.failureCategory,
+      failureRetriable: runs.failureRetriable,
+      exitCode: runs.exitCode,
+      output: includeLogs ? runs.output : sql<string>`''`,
+      error: includeLogs ? runs.error : sql<null>`null::text`
+    })
     .from(runs)
-    .where(and(eq(runs.automationId, automationId), or(lt(runs.startedAt, cursorRow.startedAt), and(eq(runs.startedAt, cursorRow.startedAt), gt(runs.id, cursor)))))
+    .where(and(...filters))
     .orderBy(desc(runs.startedAt), asc(runs.id))
     .limit(limit + 1);
 }
